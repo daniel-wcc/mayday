@@ -46,7 +46,7 @@ g.strokeStyle='#ffe7b9';g.lineWidth=1.4;g.beginPath();g.moveTo(0,-89);g.lineTo(0
 g.fillStyle='#fff5df';g.fillRect(-48,-63,96,126)
 let d=Math.min(im.naturalWidth,im.naturalHeight)
 g.drawImage(im,(im.naturalWidth-d)/2,(im.naturalHeight-d)*[.73,.5,.5,.4,.21,.31,.21,.47,.19][n],d,d,-44,-59,88,88)
-g.fillStyle='#182238';g.font='bold 17px sans-serif';g.fillText(k===0?'5525':songs[k%12],0,46,88);g.restore()
+g.fillStyle='#182238';g.textAlign='center';g.textBaseline='middle';g.font='bold 15px sans-serif';g.fillText(k===0?'5525':songs[k%12],0,46,88);g.restore()
 }
 g.globalAlpha=1
 if(progress>.1){
