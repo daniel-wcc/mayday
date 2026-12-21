@@ -34,7 +34,7 @@ g.globalCompositeOperation='source-over';g.globalAlpha=1;g.textAlign='center';g.
 
 g.restore()
 if(progress<1){let v=1-progress;glow(Math.sin(v*30+t*.25)*(.37*v+.012),1.12-progress*1.23,.09,3)}
-let places=[[.01,.16],[-.086,.324],[.104,.38],[-.167,.536],[.021,.55],[.192,.638],[-.25,.805],[-.042,.791],[.135,.877]]
+g.globalAlpha=1;let places=[[.01,.16],[-.086,.324],[.104,.38],[-.167,.536],[.021,.55],[.192,.638],[-.25,.805],[-.042,.791],[.135,.877]]
 for(let k=0;k<places.length;k++){
 let [x,y]=places[k],yy=y+.009*Math.cos(t*.6+k)
 if(y<1.12-progress*1.23)continue
@@ -50,7 +50,7 @@ g.fillStyle='#182238';g.font='bold 17px sans-serif';g.fillText(k===0?'5525':song
 }
 g.globalAlpha=1
 if(progress>.1){
-for(let [x,y,k] of [[-.04,.31,1],[.105,.39,2],[-.12,.46,0],[.015,.64,1],[-.24,.72,2],[.295,.831,0],[.09,.891,4],[-.19,.91,1]]){
+for(let [x,y,k] of [[-.012,.265,1],[.162,.462,2],[-.092,.448,0],[.015,.64,1],[-.188,.694,2],[.295,.831,0],[.036,.967,4],[-.19,.91,1]]){
 if(y<1.12-progress*1.23)continue
 glow(x,y,.043,k);g.beginPath();g.arc(x,y,.016,0,Math.PI*2);g.fillStyle=colors[k];g.fill();g.fillStyle='#fff';g.beginPath();g.arc(x-.005,y-.006,.004,0,Math.PI*2);g.fill()
 }}
