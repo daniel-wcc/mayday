@@ -22,7 +22,7 @@ let colors=['#67baff','#ff96cd','#fff1bd','#b0faff','#9993ff'],lights=colors.map
 function glow(x,y,r,k){g.drawImage(lights[k],x-r,y-r,r*2,r*2)}
 function star(x,y,r){g.beginPath();for(let j=0;j<10;j++){let a=j*Math.PI/5,l=r*(j%2?.45:1);g.lineTo(x+l*Math.sin(a),y-l*Math.cos(a))}g.closePath();g.fillStyle='#fff5cd';g.fill()}
 function frame(ms){
-requestAnimationFrame(frame);if(born===null)born=ms;let t=ms/1000,u=t-start,progress=Math.min(1,(ms-born)/4200);hits=[];g.globalAlpha=1;g.fillStyle=B;g.fillRect(0,0,w,h)
+if(window.treeReady)return;requestAnimationFrame(frame);if(born===null)born=ms;let t=ms/1000,u=t-start,progress=Math.min(1,(ms-born)/4200);hits=[];g.globalAlpha=1;g.fillStyle=B;g.fillRect(0,0,w,h)
 for(let i=0;i<440;i++){let [a,b,q,l]=dots[i];g.globalAlpha=.25+.65*q;glow(a*w+12*Math.sin(t*.4+i),(b*h+t*(4+15*l))%h,.7+q*q*4,i%5)}
 g.save();g.translate(X,Y);g.scale(H,H);g.save();g.beginPath();g.rect(-1,1.12-progress*1.23,2,1.3);g.clip();g.globalCompositeOperation='lighter'
 for(let [a,b,q,l] of dots){let v=Math.sqrt(a),angle=b*6.28+t*.18,r=(.017+.36*v)*(.84+.16*Math.cos(31*v+1))*Math.sqrt(q),z=Math.cos(angle),x=r*Math.sin(angle),y=v+r*z*.18
@@ -61,4 +61,1234 @@ requestAnimationFrame(frame)
 c.onclick=e=>{for(let [x,y,n] of hits)if(Math.abs(x-e.clientX)<.066*H&&Math.abs(y-e.clientY)<.08*H){show(n);return}
 if(Math.hypot(e.clientX-X,e.clientY-Y)<.1*H)born=null;start=performance.now()/1000}
 f.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{msg.textContent='当前浏览器不支持全屏，可横屏观看'}}
+</script>
+<script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+            "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/+esm"
+        }
+    }
+    </script>
+<style>
+#canvas-container,nav{display:none}.ready #canvas-container{display:block;position:fixed;inset:0}.ready #c,.ready footer{display:none}.ready nav{display:flex;position:fixed;bottom:3%;width:100%;justify-content:center;gap:8px}
+nav button{position:static;color:#ffe4ae;background:#120e0ab0;border:1px solid #dfbd7655;border-radius:22px;font:14px system-ui;opacity:1;padding:10px 17px}
+#state{position:absolute;bottom:115%;font-size:12px;color:#ffd985}
+#brand{display:none;pointer-events:none;color:#f9dc9d;position:fixed;top:3%;letter-spacing:.23em;width:100%;text-align:center;font:normal clamp(15px,3vmin,32px) Georgia;letter-spacing:.24em;text-shadow:0 0 24px #ffb547}
+.ready #brand{display:block}
+</style>
+<div id="canvas-container"></div><div id="brand">MAYDAY · 5525</div>
+<nav><span id="state"></span><button id="mode">散开星云</button><button id="photos">看照片</button><button id="hand">开启手势</button></nav>
+<video hidden muted autoplay playsinline id="webcam"></video>
+<script type="module">
+/* Adapted from https://github.com/Timo8848/gesture-Christmas_tree-3d_with_photo
+MIT License
+
+Copyright (c) 2025 Pan  Wang
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+/**
+ * 全局配置与运行时状态。
+ * 想调效果基本只改这一个文件就够了。
+ */
+
+const CONFIG = {
+    colors: {
+        bg: 0x050d1a,            // 深邃午夜蓝
+        fog: 0x050d1a,
+        champagneGold: 0xffd966,
+        deepGreen: 0x03180a,
+        accentRed: 0x990000,
+    },
+
+    /**
+     * 粒子数量按设备能力分档。
+     * 全部装饰物 + 金尘都走 InstancedMesh，所以数量再大也只有个位数 draw call，
+     * 真正的瓶颈是每帧要在 JS 里合成多少个矩阵 —— 手机上降档就是降这个。
+     */
+    quality: {
+        high:   { count: 1500, dustCount: 2000, snowCount: 1000, pixelRatio: 2 },
+        medium: { count: 1000, dustCount: 1200, snowCount: 600,  pixelRatio: 1.5 },
+        low:    { count: 700,  dustCount: 700,  snowCount: 400,  pixelRatio: 1 },
+    },
+
+    particles: {
+        // count / dustCount / snowCount 由 applyQuality() 在启动时按设备填入
+        treeHeight: 24,
+        treeRadius: 8,
+    },
+
+    render: {
+        // pixelRatio 同样由 applyQuality() 填入
+    },
+
+    camera: {
+        z: 50,
+        minDistance: 15,
+        maxDistance: 120,
+    },
+
+    photos: {
+        maxCount: 120,           // 上限，防止选中一个上千张的文件夹后显存爆掉
+        loops: 3,                // 照片沿树身螺旋绕几圈
+        placeholderCount: 5,     // 一张照片都加载不到时挂几张占位图
+    },
+
+    preload: {
+        /**
+         * 把照片放进 ./images/，再建一个 images/manifest.json 列出文件名即可自动加载。
+         * 参考 images/manifest.example.json。没有这个文件就静默跳过 —— 不会产生 404 刷屏。
+         */
+        manifest: './images/manifest.json',
+
+        // 没有任何本地照片时的兜底示例图（来自 Unsplash）
+        fallbackImages: [
+            'https://images.unsplash.com/photo-1543589077-47d81606c1bf?q=80&w=600',
+            'https://images.unsplash.com/photo-1576919228236-a097c32a5cd4?q=80&w=600',
+            'https://images.unsplash.com/photo-1512389142860-9c449e58a543?q=80&w=600',
+        ],
+    },
+
+    gestures: {
+        fistExtensionRatio: 1.5,   // 低于此值判定为握拳
+        openExtensionRatio: 1.7,   // 高于此值判定为张开
+        pinchRatio: 0.35,          // 低于此值判定为捏合
+        minHandSize: 0.02,         // 手太小（太远）时忽略，避免抖动
+    },
+};
+
+/** 运行时状态，模块之间共享读写。 */
+const STATE = {
+    mode: 'TREE',                  // TREE | SCATTER | FOCUS
+    focusTarget: null,
+    hand: { detected: false, x: 0, y: 0 },
+    rotation: { x: 0, y: 0 },
+    userControllingCamera: false,  // 鼠标拖拽期间暂停自转
+};
+
+/**
+ * 按设备能力挑一档画质，并把结果写回 CONFIG.particles。
+ *
+ * 判断依据有意保守：手机上跑满 1500 个装饰物 + 2000 粒金尘 + Bloom 会直接掉到
+ * 十几帧，宁可少一点也要保证顺滑 —— 卡顿比粒子少更劝退。
+ * 想强制某一档可以加 URL 参数：?quality=high|medium|low
+ */
+function applyQuality() {
+    const forced = new URLSearchParams(location.search).get('quality');
+    // 必须用 hasOwnProperty：CONFIG.quality 是普通对象字面量，?quality=toString
+    // 之类会顺着原型链取到函数，通过真值判断后解构出一堆 undefined，
+    // 最终 setPixelRatio(NaN) 把画布尺寸变成 0，用户看到的是一片空白。
+    const valid = forced !== null && Object.prototype.hasOwnProperty.call(CONFIG.quality, forced);
+    const tier = valid ? forced : detectTier();
+
+    const { count, dustCount, snowCount, pixelRatio } = CONFIG.quality[tier];
+    Object.assign(CONFIG.particles, { count, dustCount, snowCount });
+    Object.assign(CONFIG.render, { pixelRatio });
+    CONFIG.activeQuality = tier;
+
+    return tier;
+}
+
+function detectTier() {
+    // 粗略指针 = 触摸屏，基本等同于手机 / 平板
+    const isTouch = window.matchMedia?.('(pointer: coarse)').matches;
+    const cores = navigator.hardwareConcurrency || 4;
+    const narrow = Math.min(window.innerWidth, window.innerHeight) < 500;
+
+    if (isTouch && (narrow || cores <= 4)) return 'low';
+    if (isTouch || cores <= 4) return 'medium';
+    return 'high';
+}
+
+
+
+/**
+ * 帧率无关的阻尼系数。
+ *
+ * 原来到处写的 `lerp(a, b, k * dt)` 在高刷屏上会明显更快/更慢，
+ * 用 1 - e^(-k·dt) 才能保证 60Hz 和 144Hz 下的手感一致。
+ */
+function damp(k, dt) {
+    return 1 - Math.exp(-k * dt);
+}
+
+/** 生成拐杖糖的红白斜条纹贴图。 */
+function createCaneTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#880000';
+    ctx.beginPath();
+    for (let i = -128; i < 256; i += 32) {
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + 32, 128);
+        ctx.lineTo(i + 16, 128);
+        ctx.lineTo(i - 16, 0);
+    }
+    ctx.fill();
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(3, 3);
+    return texture;
+}
+
+/** 生成一个软边圆点，用作雪花贴图。 */
+function createSnowflakeTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 32;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d');
+
+    const gradient = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gradient.addColorStop(0, 'rgba(255,255,255,1)');
+    gradient.addColorStop(0.5, 'rgba(255,255,255,0.6)');
+    gradient.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 32, 32);
+
+    return new THREE.CanvasTexture(canvas);
+}
+
+/**
+ * 生成一张占位「照片」。
+ *
+ * 当本地没有照片、外链示例图又加载不出来（网络不通，或者图床链接过期）时兜底，
+ * 保证这棵树上永远挂得住东西 —— 项目 clone 下来离线也能完整看到效果。
+ */
+function createPlaceholderTexture(index) {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+
+    const hue = (index * 47) % 360;
+    const gradient = ctx.createLinearGradient(0, 0, size, size);
+    gradient.addColorStop(0, `hsl(${hue}, 45%, 24%)`);
+    gradient.addColorStop(1, `hsl(${(hue + 40) % 360}, 50%, 12%)`);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, size, size);
+
+    // 一颗简单的六角雪花
+    ctx.strokeStyle = 'rgba(255, 228, 160, 0.75)';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.translate(size / 2, size / 2);
+    for (let i = 0; i < 6; i++) {
+        ctx.rotate(Math.PI / 3);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -70);
+        ctx.moveTo(0, -45);
+        ctx.lineTo(-20, -62);
+        ctx.moveTo(0, -45);
+        ctx.lineTo(20, -62);
+        ctx.stroke();
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+    ctx.fillStyle = 'rgba(255, 228, 160, 0.85)';
+    ctx.font = '500 20px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('YOUR PHOTO HERE', size / 2, size - 28);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+}
+
+/**
+ * Three.js 场景搭建：渲染器、相机、灯光、环境贴图、Bloom 后期、鼠标轨道控制。
+ *
+ * 这里导出的 scene / camera / mainGroup 等是 ES Module 的 live binding，
+ * 其他模块 import 后拿到的始终是 initScene() 赋值之后的实例。
+ */
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+
+
+let scene;
+let camera;
+let renderer;
+let composer;
+let controls;
+/** 整棵树（装饰物 + 金尘 + 照片）都挂在这个 group 上，方便整体旋转。 */
+let mainGroup;
+
+const clock = new THREE.Clock();
+
+function initScene() {
+    const container = document.getElementById('canvas-container');
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(CONFIG.colors.bg);
+    scene.fog = new THREE.FogExp2(CONFIG.colors.fog, 0.015);
+
+    camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 2, CONFIG.camera.z);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.render.pixelRatio));
+    renderer.toneMapping = THREE.ReinhardToneMapping;
+    renderer.toneMappingExposure = 2.2;
+    container.appendChild(renderer.domElement);
+
+    mainGroup = new THREE.Group();
+    scene.add(mainGroup);
+
+    setupEnvironment();
+    setupLights();
+    setupControls();
+    setupPostProcessing();
+
+    window.addEventListener('resize', onResize);
+}
+
+function setupEnvironment() {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+}
+
+function setupLights() {
+    scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+
+    const innerLight = new THREE.PointLight(0xffaa00, 2, 20);
+    innerLight.position.set(0, 5, 0);
+    mainGroup.add(innerLight);
+
+    const spotGold = new THREE.SpotLight(0xffcc66, 1200);
+    spotGold.position.set(30, 40, 40);
+    spotGold.angle = 0.5;
+    spotGold.penumbra = 0.5;
+    scene.add(spotGold);
+
+    // 蓝色背光，营造月光感
+    const spotBlue = new THREE.SpotLight(0x6688ff, 800);
+    spotBlue.position.set(-30, 20, -30);
+    scene.add(spotBlue);
+
+    const fill = new THREE.DirectionalLight(0xffeebb, 0.8);
+    fill.position.set(0, 0, 50);
+    scene.add(fill);
+}
+
+/**
+ * 鼠标 / 触摸控制。
+ * 之前的版本 import 了 OrbitControls 却从未实例化，所以没有摄像头时整个项目是不能交互的。
+ */
+function setupControls() {
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.enablePan = false;
+    controls.minDistance = CONFIG.camera.minDistance;
+    controls.maxDistance = CONFIG.camera.maxDistance;
+    controls.target.set(0, 2, 0);
+
+    // 用户拖拽时暂停树的自转，松手后恢复，避免两种旋转叠加导致晕眩。
+    controls.addEventListener('start', () => { STATE.userControllingCamera = true; });
+    controls.addEventListener('end', () => { STATE.userControllingCamera = false; });
+
+    controls.update();
+}
+
+function setupPostProcessing() {
+    // Bloom 在所有档位都保留：这套「香槟金辉光」是项目的整个视觉基调，
+    // 关掉之后画面会立刻发灰发平。它的开销主要跟分辨率走，
+    // 所以低配档是靠降 pixelRatio 和粒子数来省，而不是砍掉辉光。
+    const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        1.5, 0.4, 0.85
+    );
+    bloomPass.threshold = 0.65;
+    bloomPass.strength = 0.5;
+    bloomPass.radius = 0.4;
+
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(bloomPass);
+}
+
+function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    composer.setSize(window.innerWidth, window.innerHeight);
+}
+
+/**
+ * 单个粒子的行为：在「树形」「散开」「聚焦」三种目标位置之间插值。
+ */
+
+
+
+
+
+/**
+ * 复用的临时对象。
+ * 原来的实现每个粒子每帧都 `new THREE.Vector3(s,s,s)`，FOCUS 模式下还要再
+ * `new THREE.Matrix4().invert()` —— 3500 个粒子 × 60fps 就是每秒二十多万个
+ * 一次性对象，GC 压力全浪费在这上面了。
+ */
+const _tmpScale = new THREE.Vector3();
+const _tmpTarget = new THREE.Vector3();
+const _invMatrix = new THREE.Matrix4();
+
+/** FOCUS 模式下被选中照片飞到的位置（世界坐标）。 */
+const FOCUS_WORLD_POS = new THREE.Vector3(0, 2, 35);
+
+const particleSystem = [];
+
+/** 所有 InstancedMesh，每帧统一置一次 needsUpdate。 */
+const instancedMeshes = [];
+
+function registerInstancedMesh(mesh) {
+    instancedMeshes.push(mesh);
+    return mesh;
+}
+
+class Particle {
+    /**
+     * @param {THREE.Object3D} mesh
+     *   照片是真正在场景图里的 Group；装饰物和金尘则是**游离的 Object3D**
+     *   —— 它不进场景图，只当一个持久的变换容器（位置 / 旋转 / 缩放），
+     *   每帧把合成好的矩阵写进对应 InstancedMesh 的第 index 个实例。
+     *   这样 3500 个粒子从 3500 次 draw call 压缩到 6 次。
+     * @param {{mesh: THREE.InstancedMesh, index: number} | null} instanced
+     */
+    constructor(mesh, type, isDust = false, instanced = null) {
+        this.mesh = mesh;
+        this.type = type;
+        this.isDust = isDust;
+        this.instanced = instanced;
+
+        this.posTree = new THREE.Vector3();
+        this.posScatter = new THREE.Vector3();
+        this.baseScale = mesh.scale.x;
+
+        const speedMult = type === 'PHOTO' ? 0.3 : 2.0;
+        this.spinSpeed = new THREE.Vector3(
+            (Math.random() - 0.5) * speedMult,
+            (Math.random() - 0.5) * speedMult,
+            (Math.random() - 0.5) * speedMult
+        );
+
+        this.calculatePositions();
+    }
+
+    calculatePositions() {
+        this.randomizeScatterPosition(this.isDust ? 12 : 8, this.isDust ? 20 : 12);
+
+        if (this.type === 'PHOTO') {
+            // 照片的树形位置由 photos.js 的 updatePhotoLayout() 统一排布
+            this.posTree.set(0, 0, 0);
+            return;
+        }
+
+        const h = CONFIG.particles.treeHeight;
+        let t = Math.pow(Math.random(), 0.8);
+        const y = t * h - h / 2;
+
+        const rMax = Math.max(CONFIG.particles.treeRadius * (1.0 - t), 0.5);
+        const angle = t * 50 * Math.PI + Math.random() * Math.PI;
+        const r = rMax * (0.8 + Math.random() * 0.4);
+
+        this.posTree.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+    }
+
+    /** 在一个球壳里均匀取点，作为散开时的位置。 */
+    randomizeScatterPosition(minR, spread) {
+        const r = minR + Math.random() * spread;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        this.posScatter.set(
+            r * Math.sin(phi) * Math.cos(theta),
+            r * Math.sin(phi) * Math.sin(theta),
+            r * Math.cos(phi)
+        );
+    }
+
+    update(dt, mode, focusTargetMesh) {
+        const isFocused = mode === 'FOCUS' && this.mesh === focusTargetMesh;
+
+        let target;
+        if (isFocused) {
+            // 把世界坐标换算回 mainGroup 的局部坐标，这样树怎么转照片都停在镜头前
+            _invMatrix.copy(mainGroup.matrixWorld).invert();
+            target = _tmpTarget.copy(FOCUS_WORLD_POS).applyMatrix4(_invMatrix);
+        } else if (mode === 'SCATTER' || mode === 'FOCUS') {
+            target = this.posScatter;
+        } else {
+            target = this.posTree;
+        }
+
+        this.mesh.position.lerp(target, damp(isFocused ? 5.0 : 2.0, dt));
+
+        if (mode === 'SCATTER') {
+            this.mesh.rotation.x += this.spinSpeed.x * dt;
+            this.mesh.rotation.y += this.spinSpeed.y * dt;
+            this.mesh.rotation.z += this.spinSpeed.z * dt;
+        } else if (mode === 'TREE') {
+            if (this.type === 'PHOTO') {
+                this.mesh.lookAt(0, this.mesh.position.y, 0);
+                this.mesh.rotateY(Math.PI);
+            } else {
+                const k = damp(1.0, dt);
+                this.mesh.rotation.x = THREE.MathUtils.lerp(this.mesh.rotation.x, 0, k);
+                this.mesh.rotation.z = THREE.MathUtils.lerp(this.mesh.rotation.z, 0, k);
+                this.mesh.rotation.y += 0.5 * dt;
+            }
+        }
+
+        if (isFocused) this.mesh.lookAt(camera.position);
+
+        this.mesh.scale.lerp(_tmpScale.setScalar(this.targetScale(mode, isFocused)), damp(4, dt));
+
+        if (this.instanced) {
+            this.mesh.updateMatrix();
+            this.instanced.mesh.setMatrixAt(this.instanced.index, this.mesh.matrix);
+        }
+    }
+
+    targetScale(mode, isFocused) {
+        if (this.isDust) {
+            // 金尘只在散开时出现，聚成树时缩到 0 藏起来
+            if (mode === 'TREE') return 0;
+            return this.baseScale * (0.8 + 0.4 * Math.sin(clock.elapsedTime * 4 + this.mesh.id));
+        }
+        if (mode === 'SCATTER' && this.type === 'PHOTO') return this.baseScale * 2.5;
+        if (mode === 'FOCUS') return isFocused ? 4.5 : this.baseScale * 0.8;
+        return this.baseScale;
+    }
+}
+
+/** 每帧更新全部粒子，最后统一提交实例矩阵。 */
+function updateParticles(dt, mode, focusTarget) {
+    for (const p of particleSystem) p.update(dt, mode, focusTarget);
+    for (const m of instancedMeshes) m.instanceMatrix.needsUpdate = true;
+}
+
+/**
+ * 树身：装饰物（方块 / 球 / 拐杖糖）、顶端的星星、悬浮金尘。
+ *
+ * 装饰物和金尘全部走 InstancedMesh：同一种「几何体 + 材质」的组合只提交一次
+ * draw call。合起来 3500 个粒子从 3500 次 draw call 降到 6 次，
+ * 这是中低端设备能跑满帧的关键。
+ */
+
+
+
+
+
+
+let star = null;
+
+function createTree() {
+    const caneCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -0.5, 0),
+        new THREE.Vector3(0, 0.3, 0),
+        new THREE.Vector3(0.1, 0.5, 0),
+        new THREE.Vector3(0.3, 0.4, 0),
+    ]);
+
+    const geo = {
+        sphere: new THREE.SphereGeometry(0.5, 32, 32),
+        box: new THREE.BoxGeometry(0.55, 0.55, 0.55),
+        cane: new THREE.TubeGeometry(caneCurve, 16, 0.08, 8, false),
+    };
+
+    const mat = {
+        gold: new THREE.MeshStandardMaterial({
+            color: CONFIG.colors.champagneGold,
+            metalness: 1.0, roughness: 0.1,
+            envMapIntensity: 2.0,
+            emissive: 0x443300, emissiveIntensity: 0.3,
+        }),
+        green: new THREE.MeshStandardMaterial({
+            color: CONFIG.colors.deepGreen,
+            metalness: 0.2, roughness: 0.8,
+            emissive: 0x002200, emissiveIntensity: 0.2,
+        }),
+        red: new THREE.MeshPhysicalMaterial({
+            color: CONFIG.colors.accentRed,
+            metalness: 0.3, roughness: 0.2, clearcoat: 1.0,
+            emissive: 0x330000,
+        }),
+        cane: new THREE.MeshStandardMaterial({ map: createCaneTexture(), roughness: 0.4 }),
+    };
+
+    // 每种装饰物的出现权重，加起来是 1
+    const kinds = [
+        { type: 'BOX',          geo: geo.box,    mat: mat.green, weight: 0.40 },
+        { type: 'GOLD_BOX',     geo: geo.box,    mat: mat.gold,  weight: 0.30 },
+        { type: 'GOLD_SPHERE',  geo: geo.sphere, mat: mat.gold,  weight: 0.22 },
+        { type: 'RED',          geo: geo.sphere, mat: mat.red,   weight: 0.05 },
+        { type: 'CANE',         geo: geo.cane,   mat: mat.cane,  weight: 0.03 },
+    ];
+
+    // InstancedMesh 的容量必须提前确定，所以先掷骰子决定每种各有几个
+    const assignments = rollKinds(kinds, CONFIG.particles.count);
+
+    kinds.forEach((kind, k) => {
+        const total = assignments[k];
+        if (!total) return;
+
+        const instanced = makeInstancedMesh(kind.geo, kind.mat, total);
+
+        for (let i = 0; i < total; i++) {
+            const holder = new THREE.Object3D();
+            holder.scale.setScalar(0.4 + Math.random() * 0.5);
+            holder.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+            particleSystem.push(new Particle(holder, kind.type, false, { mesh: instanced, index: i }));
+        }
+    });
+
+    star = createStar();
+    mainGroup.add(star);
+}
+
+/** 按权重把 total 个名额分配给各种装饰物。 */
+function rollKinds(kinds, total) {
+    const counts = new Array(kinds.length).fill(0);
+
+    for (let i = 0; i < total; i++) {
+        let r = Math.random();
+        let k = 0;
+        while (k < kinds.length - 1 && (r -= kinds[k].weight) >= 0) k++;
+        counts[k]++;
+    }
+
+    return counts;
+}
+
+function makeInstancedMesh(geometry, material, count) {
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // 粒子散开后会远超初始包围球，交给 GPU 画就好，不值得每帧重算
+    mesh.frustumCulled = false;
+    mainGroup.add(mesh);
+    return registerInstancedMesh(mesh);
+}
+
+/**
+ * 让星星始终正对镜头。
+ *
+ * 星星是一个沿 Z 轴挤出的扁平五角星，而整棵树是持续自转的 —— 每转过 90°
+ * 就会看到它的侧面，变成一块没有形状的金片。做成 billboard 之后，
+ * 无论树怎么转、用户怎么拖动视角，星星都保持完整的五角形。
+ */
+function updateStar() {
+    if (!star) return;
+
+    star.lookAt(camera.position);
+
+    // 轻微的明暗呼吸，让树顶不至于死板
+    star.material.emissiveIntensity = 1.0 + 0.35 * Math.sin(clock.elapsedTime * 1.6);
+}
+
+function createStar() {
+    const shape = new THREE.Shape();
+    const points = 5;
+    const outerRadius = 1.5;
+    const innerRadius = 0.7;
+
+    for (let i = 0; i < points * 2; i++) {
+        const angle = (i * Math.PI) / points + Math.PI / 2;
+        const r = i % 2 === 0 ? outerRadius : innerRadius;
+        const x = Math.cos(angle) * r;
+        const y = Math.sin(angle) * r;
+        if (i === 0) shape.moveTo(x, y);
+        else shape.lineTo(x, y);
+    }
+    shape.closePath();
+
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.4,
+        bevelEnabled: true,
+        bevelThickness: 0.1,
+        bevelSize: 0.1,
+        bevelSegments: 2,
+    });
+    geometry.center();
+
+    const material = new THREE.MeshStandardMaterial({
+        color: 0xffdd88,
+        emissive: 0xffaa00, emissiveIntensity: 1.0,
+        metalness: 1.0, roughness: 0,
+    });
+
+    const star = new THREE.Mesh(geometry, material);
+    star.position.set(0, CONFIG.particles.treeHeight / 2 + 1.2, 0);
+    return star;
+}
+
+/** 悬浮的金色尘埃，只在「散开」状态下可见。 */
+function createDust() {
+    const count = CONFIG.particles.dustCount;
+    if (!count) return;
+
+    const geometry = new THREE.TetrahedronGeometry(0.08, 0);
+    const material = new THREE.MeshBasicMaterial({ color: 0xffeebb, transparent: true, opacity: 0.8 });
+    const instanced = makeInstancedMesh(geometry, material, count);
+
+    for (let i = 0; i < count; i++) {
+        const holder = new THREE.Object3D();
+        holder.scale.setScalar(0.5 + Math.random());
+        particleSystem.push(new Particle(holder, 'DUST', true, { mesh: instanced, index: i }));
+    }
+}
+
+/**
+ * 飘雪。挂在 scene 而非 mainGroup 上，所以树旋转时雪不会跟着转。
+ */
+
+
+
+
+
+const AREA = { x: 100, y: 60, z: 60 };
+const RESET_BELOW = -30;
+const RESET_TO = 30;
+
+let snowSystem = null;
+/**
+ * 每片雪花的下落速度与摆动幅度。
+ * 原来这些值被塞进了名为 `userData` 的 BufferAttribute —— 着色器根本用不到，
+ * 却每帧都占着显存。放在普通数组里就好。
+ */
+let fallSpeeds = null;
+let swayAmounts = null;
+
+function createSnow() {
+    const count = CONFIG.particles.snowCount;
+    const positions = new Float32Array(count * 3);
+    fallSpeeds = new Float32Array(count);
+    swayAmounts = new Float32Array(count);
+
+    for (let i = 0; i < count; i++) {
+        positions[i * 3] = THREE.MathUtils.randFloatSpread(AREA.x);
+        positions[i * 3 + 1] = THREE.MathUtils.randFloatSpread(AREA.y);
+        positions[i * 3 + 2] = THREE.MathUtils.randFloatSpread(AREA.z);
+
+        fallSpeeds[i] = 6 + Math.random() * 12;   // 单位/秒
+        swayAmounts[i] = 0.1 + Math.random() * 0.5;
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+    const material = new THREE.PointsMaterial({
+        color: 0xffffff,
+        size: 0.4,
+        map: createSnowflakeTexture(),
+        transparent: true,
+        opacity: 0.8,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+    });
+
+    snowSystem = new THREE.Points(geometry, material);
+    snowSystem.frustumCulled = false;
+    scene.add(snowSystem);
+}
+
+function updateSnow(dt) {
+    if (!snowSystem) return;
+
+    const positions = snowSystem.geometry.attributes.position.array;
+    const t = clock.elapsedTime;
+
+    for (let i = 0; i < CONFIG.particles.snowCount; i++) {
+        // 乘 dt：原实现每帧固定位移，144Hz 屏幕上雪会下得比 60Hz 快一倍多
+        positions[i * 3 + 1] -= fallSpeeds[i] * dt;
+        positions[i * 3] += Math.sin(t * 2 + i) * swayAmounts[i] * dt;
+
+        if (positions[i * 3 + 1] < RESET_BELOW) {
+            positions[i * 3] = THREE.MathUtils.randFloatSpread(AREA.x);
+            positions[i * 3 + 1] = RESET_TO;
+            positions[i * 3 + 2] = THREE.MathUtils.randFloatSpread(AREA.z);
+        }
+    }
+
+    snowSystem.geometry.attributes.position.needsUpdate = true;
+}
+
+/**
+ * 照片：加载、做成金框拍立得、沿树身螺旋排布。
+ */
+
+
+
+
+
+
+/**
+ * 黄金角。照片沿螺旋排布时只按高度算角度会退化：
+ * 当照片数正好是 loops 的倍数（例如 3 张 / 3 圈），每张相差整圈，
+ * 结果所有照片叠在同一条竖线上。叠加黄金角可以保证任意数量都均匀散开。
+ */
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+
+const photoMeshGroup = new THREE.Group();
+const textureLoader = new THREE.TextureLoader();
+
+// 框体几何/材质共享，每张照片只新建一个平面
+const FRAME_GEO = new THREE.BoxGeometry(1.4, 1.4, 0.05);
+const FRAME_MAT = new THREE.MeshStandardMaterial({
+    color: CONFIG.colors.champagneGold,
+    metalness: 1.0,
+    roughness: 0.1,
+});
+
+let layoutQueued = false;
+
+function initPhotos() {
+    mainGroup.add(photoMeshGroup);
+}
+
+function photoCount() {
+    return photoMeshGroup.children.length;
+}
+
+/**
+ * 启动时加载照片。
+ *
+ * 旧版本会盲扫 `./images/(1..200).jpg`，失败再试 `.png` —— 每次打开页面最多
+ * 400 个 404，控制台和 Network 面板直接被刷满。现在改成读一个可选的
+ * manifest.json：文件不存在就静默回退到示例图。
+ */
+function loadInitialPhotos(){pics.forEach((p,i)=>loadPhoto(p.src,i))}
+function loadPhoto(url,i) {
+    return new Promise((resolve) => {
+        textureLoader.load(
+            url,
+            (texture) => {
+                texture.colorSpace = THREE.SRGBColorSpace;
+                texture.userData.photo=i;addPhotoToScene(texture);
+                resolve(true);
+            },
+            undefined,
+            () => {
+                console.warn(`[tree] 照片加载失败：${url}`);
+                resolve(false);
+            }
+        );
+    });
+}
+
+function addPhotoToScene(texture) {
+    if (photoCount() >= CONFIG.photos.maxCount) {
+        texture.dispose();
+        return false;
+    }
+
+    // 按原图比例缩放，长边固定 1.2，避免照片被拉变形
+    let width = 1.2;
+    let height = 1.2;
+    if (texture.image) {
+        const aspect = texture.image.width / texture.image.height;
+        if (aspect > 1) height = width / aspect;
+        else width = height * aspect;
+    }
+
+    const frame = new THREE.Mesh(FRAME_GEO, FRAME_MAT);
+    frame.scale.set(width / 1.2, height / 1.2, 1);
+
+    const photo = new THREE.Mesh(
+        new THREE.PlaneGeometry(width, height),
+        new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide })
+    );
+    photo.position.z = 0.04;
+
+    const group = new THREE.Group();
+    group.add(frame, photo);
+    group.scale.setScalar(1.95);group.userData.photo=texture.userData.photo;
+
+    photoMeshGroup.add(group);
+    particleSystem.push(new Particle(group, 'PHOTO'));
+
+    queueLayout();
+    return true;
+}
+
+/**
+ * 沿树的锥面把照片排成螺旋。
+ * 每加一张就重排一次是 O(n²)，所以合并到下一个微任务里只跑一次。
+ */
+function queueLayout() {
+    if (layoutQueued) return;
+    layoutQueued = true;
+    queueMicrotask(() => {
+        layoutQueued = false;
+        updatePhotoLayout();
+    });
+}
+
+function updatePhotoLayout() {
+    const photos = particleSystem.filter((p) => p.type === 'PHOTO');
+    if (!photos.length) return;
+
+    const fullH = CONFIG.particles.treeHeight;
+    const h = fullH * 0.9;
+    const stepY = h / photos.length;
+
+    photos.forEach((p, i) => {
+        const y = -h / 2 + stepY * i + stepY / 2;
+        const normalizedH = (y + fullH / 2) / fullH;
+
+        // 比树身半径再外扩 3，让照片浮在装饰物外面
+        const r = Math.max(CONFIG.particles.treeRadius * (1.0 - normalizedH), 1.0) + 3.0;
+        const angle = normalizedH * Math.PI * 2 * CONFIG.photos.loops + i * GOLDEN_ANGLE;
+
+        p.posTree.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+    });
+}
+
+function handleImageUpload(event) {
+    const files = Array.from(event.target.files || []).filter((f) => f.type.startsWith('image/'));
+
+    // 必须在任何早退之前清空：否则用户选了一个筛完为空的文件夹（比如里面都是
+    // 浏览器报不出 MIME 的 .heic），再选同一个文件夹时 change 事件根本不会触发，
+    // 按钮看起来就像坏了。
+    event.target.value = '';
+
+    if (!files.length) return;
+
+    const room = CONFIG.photos.maxCount - photoCount();
+    if (room <= 0) {
+        console.warn(`[tree] 已达到 ${CONFIG.photos.maxCount} 张上限，忽略本次选择`);
+        return;
+    }
+    if (files.length > room) {
+        console.warn(`[tree] 选中 ${files.length} 张，只加载前 ${room} 张（上限 ${CONFIG.photos.maxCount}）`);
+    }
+
+    files.slice(0, room).forEach((file) => {
+        // 用 object URL 而不是 FileReader 的 base64：后者会把整张图以字符串
+        // 形式多留一份在内存里，选文件夹时很容易把内存吃满。
+        const url = URL.createObjectURL(file);
+        textureLoader.load(
+            url,
+            (texture) => {
+                texture.colorSpace = THREE.SRGBColorSpace;
+                addPhotoToScene(texture);
+                URL.revokeObjectURL(url);
+            },
+            undefined,
+            () => {
+                console.warn(`[tree] 无法读取 ${file.name}`);
+                URL.revokeObjectURL(url);
+            }
+        );
+    });
+}
+
+/**
+ * MediaPipe 手势识别。
+ *
+ * 设计前提：这一整块都是「锦上添花」。没有摄像头、用户拒绝授权、CDN 连不上，
+ * 都只会让手势失效，绝不能影响 3D 场景的渲染 —— 旧版本把 `await initMediaPipe()`
+ * 放在 init() 里且没有兜底，模型下载一失败就永远停在 loading 界面。
+ */
+
+
+
+
+
+const WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm';
+const MODEL_PATH =
+    'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+const MODE_LABEL = {
+    TREE: '握拳 · 聚成树',
+    SCATTER: '张开 · 星云',
+    FOCUS: '捏合 · 看照片',
+};
+
+// 连续出错多少帧才提示用户（偶发单帧失败不值得打扰）
+const ERROR_LIMIT = 30;
+
+let handLandmarker = null;
+let video = null;
+let lastVideoTime = -1;
+let consecutiveErrors = 0;
+
+/** @returns {Promise<boolean>} 手势是否成功启用 */
+async function initGestures() {
+    video = document.getElementById('webcam');
+
+    try {
+        const {FilesetResolver,HandLandmarker}=await import("@mediapipe/tasks-vision");const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
+        handLandmarker = await HandLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: MODEL_PATH, delegate: 'GPU' },
+            runningMode: 'VIDEO',
+            numHands: 1,
+        });
+    } catch (err) {
+        console.warn('[tree] 手势模型加载失败，仅鼠标模式可用', err);
+        disableWebcamUI('手势模型加载失败 · 鼠标仍可操作');
+        return false;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+        disableWebcamUI('此浏览器不支持摄像头 · 鼠标仍可操作');
+        return false;
+    }
+
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
+        });
+        video.srcObject = stream;
+        video.addEventListener('loadeddata', predictWebcam, { once: true });
+        setStatus('摄像头已开启，伸手试试');
+        return true;
+    } catch (err) {
+        console.warn('[tree] 摄像头不可用', err);
+        disableWebcamUI('摄像头不可用 · 鼠标仍可操作');
+        return false;
+    }
+}
+
+function disableWebcamUI(message) {
+    const wrapper = document.getElementById('webcam-wrapper');
+    if (wrapper) wrapper.style.display = 'none';
+    setStatus(message);
+}
+
+function predictWebcam() {
+    // rAF 必须排在最前：一旦 detectForVideo 抛错（video 尚未就绪、GPU 上下文
+    // 丢失、ROI 异常），循环就再也排不上队，手势会在余下的整个会话里静默失效。
+    requestAnimationFrame(predictWebcam);
+
+    if (!handLandmarker || video.currentTime === lastVideoTime) return;
+    lastVideoTime = video.currentTime;
+
+    try {
+        processGestures(handLandmarker.detectForVideo(video, performance.now()));
+    } catch (err) {
+        // 偶发一帧失败无所谓，下一帧再来；连续失败才值得提醒
+        if (++consecutiveErrors === ERROR_LIMIT) {
+            console.warn(`[tree] 手势识别连续 ${ERROR_LIMIT} 帧出错，已降级为鼠标操作`, err);
+            setStatus('手势识别异常 · 鼠标仍可操作');
+        }
+        return;
+    }
+
+    consecutiveErrors = 0;
+}
+
+/**
+ * 用「相对比例」而非绝对像素距离判定手势，
+ * 这样手离摄像头远近不同也能稳定识别。
+ */
+function processGestures(result) {
+    if (!result.landmarks?.length) {
+        STATE.hand.detected = false;
+        setStatus('未检测到手');
+        setDebug('—');
+        return;
+    }
+
+    const lm = result.landmarks[0];
+    const wrist = lm[0];
+    const middleMCP = lm[9];   // 中指指根
+
+    // 以「手腕→中指指根」为基准长度，抵消远近带来的尺度差异。
+    // 这道门槛必须在写 STATE.hand 之前：手太小说明人离得很远或识别不稳，
+    // 此时的坐标抖得厉害，一旦写进去就会直接甩动 SCATTER 模式下的视角。
+    const handSize = Math.hypot(middleMCP.x - wrist.x, middleMCP.y - wrist.y);
+    if (handSize < CONFIG.gestures.minHandSize) {
+        STATE.hand.detected = false;
+        return;
+    }
+
+    STATE.hand.detected = true;
+
+    // 取负号做镜像：预览画面用 CSS scaleX(-1) 翻转过（照镜子的直觉），
+    // 而 MediaPipe 给的是未翻转的原始坐标。不翻的话，用户看着预览里手往右移，
+    // 树却往反方向转 —— 画面和操作对不上。
+    STATE.hand.x = -(middleMCP.x - 0.5) * 2;
+    STATE.hand.y = (middleMCP.y - 0.5) * 2;
+
+    const tips = [lm[8], lm[12], lm[16], lm[20]];
+    const avgTipDist =
+        tips.reduce((sum, t) => sum + Math.hypot(t.x - wrist.x, t.y - wrist.y), 0) / tips.length;
+
+    const extensionRatio = avgTipDist / handSize;
+    const pinchRatio = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / handSize;
+
+    setDebug(
+        `size ${handSize.toFixed(3)} · ext ${extensionRatio.toFixed(2)} · pinch ${pinchRatio.toFixed(2)}`
+    );
+
+    const g = CONFIG.gestures;
+
+    // 先判握拳：否则大拇指贴近食指时会被误判成「捏合」
+    if (extensionRatio < g.fistExtensionRatio) {
+        STATE.mode = 'TREE';
+        STATE.focusTarget = null;
+    } else if (pinchRatio < g.pinchRatio) {
+        if (STATE.mode !== 'FOCUS') {
+            STATE.mode = 'FOCUS';
+            const photos = particleSystem.filter((p) => p.type === 'PHOTO');
+            STATE.focusTarget = photos.length
+                ? photos[Math.floor(Math.random() * photos.length)].mesh
+                : null;
+        }
+    } else if (extensionRatio > g.openExtensionRatio) {
+        STATE.mode = 'SCATTER';
+        STATE.focusTarget = null;
+    }
+
+    setStatus(MODE_LABEL[STATE.mode] ?? STATE.mode);
+}
+
+/**
+ * 入口：按顺序搭好场景，先跑起渲染循环，再去后台加载手势模型。
+ */
+
+
+
+
+
+
+
+
+
+
+
+function boot() {
+    const tier = applyQuality();
+    console.info(
+        `[tree] 画质档位：${tier}（装饰物 ${CONFIG.particles.count} / 金尘 ${CONFIG.particles.dustCount} / 雪花 ${CONFIG.particles.snowCount}）` +
+        ' · 可用 ?quality=high|medium|low 强制指定'
+    );
+
+    // 要在 initUI 之前确定，否则首次引导会盖在演示画面上
+
+
+    initScene();
+    createTree();
+    createDust();
+    createSnow();
+    initPhotos();
+    
+
+    // 关键：先让画面动起来再做别的。
+    // 旧版本要 await 完 MediaPipe 才调 animate()，模型下载失败就是一片永久黑屏。
+    animate();
+    document.body.classList.add("ready");window.treeReady=true;
+
+    loadInitialPhotos();
+
+}
+
+/** 随机挑一张照片作为 FOCUS 目标。 */
+function pickRandomPhoto() {
+    const photos = particleSystem.filter((p) => p.type === 'PHOTO');
+    return photos.length ? photos[Math.floor(Math.random() * photos.length)].mesh : null;
+}
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    const dt = Math.min(clock.getDelta(), 0.1); // 切回标签页时 dt 会很大，钳一下防止粒子瞬移
+
+    
+    updateRotation(dt);
+
+    // 必须在 updateParticles 之前刷新：FOCUS 模式要把世界坐标换算回 mainGroup
+    // 的局部坐标，而 matrixWorld 默认要等到 render() 才更新 —— 那样用的就是上一帧
+    // 的朝向，被选中的照片在树旋转时会跟着飘而不是钉在镜头前。
+    mainGroup.updateMatrixWorld(true);
+
+    updateParticles(dt, STATE.mode, STATE.focusTarget);
+    updateSnow(dt);
+    updateStar();
+
+    controls.update();
+    composer.render();
+}
+
+/** 手势散开时由手的位置驱动旋转，否则缓慢自转。 */
+function updateRotation(dt) {
+    if (STATE.mode === 'SCATTER' && STATE.hand.detected) {
+        const targetY = STATE.hand.x * Math.PI * 0.9;
+        const targetX = STATE.hand.y * Math.PI * 0.25;
+        STATE.rotation.y += (targetY - STATE.rotation.y) * 3.0 * dt;
+        STATE.rotation.x += (targetX - STATE.rotation.x) * 3.0 * dt;
+    } else if (!STATE.userControllingCamera) {
+        const spin = STATE.mode === 'TREE' ? 0.3 : 0.1;
+        STATE.rotation.y += spin * dt;
+        if (STATE.mode === 'TREE') {
+            STATE.rotation.x += (0 - STATE.rotation.x) * 2.0 * dt;
+        }
+    }
+
+    mainGroup.rotation.y = STATE.rotation.y;
+    mainGroup.rotation.x = STATE.rotation.x;
+}
+
+
+const el=id=>document.getElementById(id);
+function setStatus(s){el('state').textContent=s}
+function setDebug(){}
+boot();
+let down;
+const surface=renderer.domElement;
+surface.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+function toggleMode(){
+ STATE.mode=STATE.mode==='TREE'?'SCATTER':'TREE';STATE.focusTarget=null;
+ el('mode').textContent=STATE.mode==='TREE'?'散开星云':'聚成圣诞树'
+}
+surface.addEventListener('pointerup',e=>{
+ if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>9)return;
+ const ray=new THREE.Raycaster();ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera);
+ const hit=ray.intersectObjects(photoMeshGroup.children,true)[0];
+ if(hit)show(hit.object.parent.userData.photo);else toggleMode()
+});
+el('mode').onclick=toggleMode;
+let selected=0;
+el('photos').onclick=()=>show(selected++%9);
+el('hand').onclick=async()=>{
+ if(video?.srcObject){video.srcObject.getTracks().forEach(t=>t.stop());location.reload();return}
+ el('hand').disabled=true;setStatus('正在连接手势模型');
+ try{if(await initGestures())el('hand').textContent='关闭手势';else setStatus('请使用触屏操作')}catch{setStatus('手势不可用，请使用触屏')}
+ el('hand').disabled=false
+};
+surface.addEventListener('webglcontextlost',()=>{document.body.classList.remove('ready');window.treeReady=false;requestAnimationFrame(frame)});
+
+
 </script>
